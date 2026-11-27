@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
+from coach.interviewer import DETERMINISTIC_FAST_LABEL
 from engine.monte_carlo import PROBLEM_CATALOG
 
 APP_PATH = str(Path(__file__).resolve().parents[1] / "app.py")
@@ -13,13 +15,13 @@ def test_market_making_arena_end_to_end_ui() -> None:
     at = AppTest.from_file(APP_PATH, default_timeout=30).run()
     assert not at.exception
 
-    # Disable local Ollama toggle for deterministic headless UI test
+    # Disable LLM toggle inside collapsed AI Coach Settings (Optional) expander for deterministic check
     at.sidebar.checkbox[0].set_value(False).run()
     assert not at.exception
 
-    # Enter a reproducible Club Challenge Seed and reset session
+    # Enter a reproducible Club Challenge Seed and click Start New Session
     at.sidebar.text_input[0].set_value("maroon-01")
-    reset_btn = [b for b in at.sidebar.button if b.label == "Reset / New Session"][0]
+    reset_btn = [b for b in at.sidebar.button if b.label == "Start New Session"][0]
     reset_btn.click().run()
     assert not at.exception
     assert at.session_state["mm_session"].challenge_seed == "MAROON-01"
@@ -35,6 +37,7 @@ def test_market_making_arena_end_to_end_ui() -> None:
     assert at.session_state["mm_session"].current_round == 1
 
     # Complete all 10 rounds
+    t_settle_start = 0.0
     for expected_round in range(1, 11):
         sess = at.session_state["mm_session"]
         assert sess.current_round == expected_round
@@ -43,14 +46,23 @@ def test_market_making_arena_end_to_end_ui() -> None:
         at.number_input[1].set_value(round(mu + 0.5 * sd, 2))
         at.number_input[2].set_value(3)
         submit_btn = [b for b in at.button if b.label == "Submit Quote"][0]
+        if expected_round == 10:
+            t_settle_start = time.perf_counter()
         submit_btn.click().run()
         assert not at.exception
+
+    settle_elapsed = time.perf_counter() - t_settle_start
+    assert settle_elapsed < 0.5, f"Deterministic Round 10 settlement took {settle_elapsed:.3f}s"
 
     sess = at.session_state["mm_session"]
     assert sess.is_complete is True
     assert sess.final_pnl is not None
     assert at.session_state["mm_critique"] is not None
     assert at.session_state["mm_critique"].source == "deterministic_fallback"
+    assert at.session_state["mm_critique"].fallback_reason is None
+    assert any(
+        f"Evaluated by: {DETERMINISTIC_FAST_LABEL}" in c.value for c in at.caption
+    )
 
     # Post-settlement KPI sync: Status: Settled, Total Volume Traded, Final Settled PnL
     metric_labels = [m.label for m in at.metric]

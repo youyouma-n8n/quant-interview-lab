@@ -17,8 +17,11 @@ if str(_APP_DIR) not in sys.path:
 
 from coach.interviewer import (
     AVAILABLE_OLLAMA_MODELS,
+    DEFAULT_CLOUD_BASE_URL,
+    DEFAULT_CLOUD_MODEL,
     DEFAULT_OLLAMA_BASE_URL,
     DEFAULT_OLLAMA_MODEL,
+    PROVIDER_PRESETS,
     CoachEvaluation,
     evaluate_session,
 )
@@ -237,8 +240,10 @@ def _render_market_making_arena(
     scenario_id: str,
     challenge_seed_input: str,
     enable_ai_coach: bool,
-    ollama_base_url: str,
-    ollama_model: str,
+    provider_preset: str,
+    coach_base_url: str,
+    coach_model: str,
+    coach_api_key: str,
 ) -> None:
     if (
         "mm_session" not in st.session_state
@@ -305,7 +310,15 @@ def _render_market_making_arena(
             error_placeholder.error(st.session_state["mm_quote_error"])
 
         with st.form("quote_form", clear_on_submit=False):
-            c_bid, c_ask, c_lot, c_btn = st.columns([1.2, 1.2, 1.0, 1.0])
+            use_spacer_fallback = False
+            try:
+                c_bid, c_ask, c_lot, c_btn = st.columns(
+                    [1.2, 1.2, 1.0, 1.0],
+                    vertical_alignment="bottom",
+                )
+            except TypeError:
+                c_bid, c_ask, c_lot, c_btn = st.columns([1.2, 1.2, 1.0, 1.0])
+                use_spacer_fallback = True
             step = float(session.scenario.tick_size)
             user_bid = c_bid.number_input(
                 "Bid",
@@ -326,7 +339,9 @@ def _render_market_making_arena(
                 step=1,
                 key="quote_lot",
             )
-            submitted = c_btn.form_submit_button("Submit Quote", width="stretch")
+            if use_spacer_fallback:
+                c_btn.markdown("<div style='height: 28px;'></div>", unsafe_allow_html=True)
+            submitted = c_btn.form_submit_button("Submit Quote", use_container_width=True)
 
             if submitted:
                 try:
@@ -392,8 +407,23 @@ def _render_market_making_arena(
 
         st.plotly_chart(_build_attribution_chart(session), use_container_width=True)
 
-        st.markdown("### Interviewer Rubric & Critique Card")
+        st.markdown("### Interviewer Rubric & Critique")
         summary = session.to_session_summary()
+
+        if st.session_state.get("mm_critique") is None:
+            with st.spinner("Evaluating market-making session..."):
+                st.session_state["mm_critique"] = evaluate_session(
+                    summary,
+                    enable_ai_coach=enable_ai_coach,
+                    provider_preset=provider_preset,
+                    base_url=coach_base_url or None,
+                    model=coach_model or None,
+                    api_key=coach_api_key or None,
+                )
+
+        evaluation: CoachEvaluation = st.session_state["mm_critique"]
+        critique = evaluation.critique
+        st.caption(f"Evaluated by: {evaluation.display_label}")
 
         if summary.get("passive_quoting_penalty"):
             st.warning(
@@ -403,36 +433,16 @@ def _render_market_making_arena(
                 f"Inventory ≤ {summary['max_allowed_inventory_score']}/10."
             )
 
-        if st.session_state.get("mm_critique") is None:
-            with st.spinner(
-                f"Generating desk critique ({ollama_model if enable_ai_coach else 'Deterministic Rule Engine'})..."
-            ):
-                st.session_state["mm_critique"] = evaluate_session(
-                    summary,
-                    enable_ai_coach=enable_ai_coach,
-                    base_url=ollama_base_url,
-                    model=ollama_model,
-                )
-
-        evaluation: CoachEvaluation = st.session_state["mm_critique"]
-        critique = evaluation.critique
-
         with st.container(border=True):
-            s1, s2, s3 = st.columns([1, 1, 1.4])
+            s1, s2 = st.columns(2)
             s1.metric("Spread Discipline", f"{critique.spread_discipline_score} / 10")
             s2.metric("Inventory Control", f"{critique.inventory_control_score} / 10")
-            source_badge = (
-                f"Ollama ({evaluation.model})"
-                if evaluation.source == "ollama"
-                else "Deterministic Rule Fallback"
-            )
-            s3.metric("Coach Engine", source_badge)
 
             st.markdown(f"**Adverse Selection Diagnosis:** {critique.adverse_selection_diagnosis}")
             st.markdown(f"**Desk Improvement Tip:** {critique.desk_improvement_tip}")
 
-            if evaluation.source != "ollama" and evaluation.fallback_reason:
-                st.caption(f"Fallback note: {evaluation.fallback_reason}")
+            if evaluation.fallback_reason:
+                st.caption(f"Live LLM fallback note: {evaluation.fallback_reason}")
 
             if st.button("Re-evaluate with Current Coach Settings"):
                 st.session_state["mm_critique"] = None
@@ -609,7 +619,7 @@ def main() -> None:
     )
     st.title("Quant Trading & Markets Interview Trainer")
     st.caption(
-        "Deterministic-first quantitative engine with optional local Ollama interviewer coaching."
+        "Deterministic-first quantitative engine with adaptive AI interviewer coaching (Cloud, BYOK, Local Ollama, or Fast Deterministic Mode)."
     )
 
     if st.session_state.pop("clear_seed_on_next_run", False):
@@ -638,7 +648,7 @@ def main() -> None:
                 key="challenge_seed_input",
                 help="Share a seed (e.g. MAROON-01) so peers face the exact same hidden value V, clues, and order flow.",
             )
-            if st.button("Reset / New Session", width="stretch"):
+            if st.button("Start New Session", width="stretch"):
                 _init_market_session(
                     scenario_id=selected_scenario,
                     challenge_seed=challenge_seed_input or None,
@@ -662,25 +672,73 @@ def main() -> None:
                 options=problem_ids,
                 format_func=lambda pid: PROBLEM_CATALOG[pid]["title"],
             )
-            if st.button("Reset / New Session", width="stretch"):
+            if st.button("Start New Session", width="stretch"):
                 st.session_state.pop(f"mc_result_{selected_problem}", None)
                 st.rerun()
 
         st.divider()
-        with st.expander("Local AI Coach (Ollama)", expanded=False):
-            enable_ai_coach = st.checkbox(
-                "Enable Local AI Coach (Ollama)",
-                value=True,
-                help="Uncheck for Phase-2 cloud deployment or instant deterministic rule-based debriefs.",
-            )
-            ollama_base_url = st.text_input(
+
+    with st.sidebar.expander("AI Coach Settings (Optional)", expanded=False):
+        enable_ai_coach = st.checkbox(
+            "Enable AI Coach (LLM)",
+            value=True,
+            help="Auto-detects BYOK key, Streamlit Cloud Secrets, or local Ollama; otherwise uses instant deterministic debrief.",
+        )
+        provider_preset = st.selectbox(
+            "Provider Preset",
+            options=PROVIDER_PRESETS,
+            index=0,
+        )
+        if provider_preset == "Local Ollama":
+            coach_base_url = st.text_input(
                 "Base URL",
                 value=DEFAULT_OLLAMA_BASE_URL,
+                placeholder=DEFAULT_OLLAMA_BASE_URL,
             )
-            ollama_model = st.selectbox(
+            coach_model = st.selectbox(
                 "Model",
                 options=AVAILABLE_OLLAMA_MODELS,
                 index=AVAILABLE_OLLAMA_MODELS.index(DEFAULT_OLLAMA_MODEL),
+            )
+            coach_api_key = st.text_input(
+                "API Key",
+                value="",
+                type="password",
+                placeholder="Not required for Local Ollama",
+            )
+        elif provider_preset == "Cloud API (Groq / OpenAI)":
+            coach_base_url = st.text_input(
+                "Base URL",
+                value=DEFAULT_CLOUD_BASE_URL,
+                placeholder=DEFAULT_CLOUD_BASE_URL,
+            )
+            coach_model = st.text_input(
+                "Model",
+                value=DEFAULT_CLOUD_MODEL,
+                placeholder=DEFAULT_CLOUD_MODEL,
+            )
+            coach_api_key = st.text_input(
+                "API Key",
+                value="",
+                type="password",
+                placeholder="Paste Groq / OpenAI API key",
+            )
+        else:
+            coach_base_url = st.text_input(
+                "Base URL",
+                value="",
+                placeholder="Auto (Secrets or localhost:11434)",
+            )
+            coach_model = st.text_input(
+                "Model",
+                value="",
+                placeholder="Auto (qwen3.8:27b-mlx or Cloud Secret)",
+            )
+            coach_api_key = st.text_input(
+                "API Key",
+                value="",
+                type="password",
+                placeholder="Optional BYOK API key",
             )
 
     if mode == "Market-Making Arena":
@@ -688,8 +746,10 @@ def main() -> None:
             scenario_id=selected_scenario,
             challenge_seed_input=challenge_seed_input,
             enable_ai_coach=enable_ai_coach,
-            ollama_base_url=ollama_base_url,
-            ollama_model=ollama_model,
+            provider_preset=provider_preset,
+            coach_base_url=coach_base_url,
+            coach_model=coach_model,
+            coach_api_key=coach_api_key,
         )
     else:
         _render_monte_carlo_lab(problem_id=selected_problem)
