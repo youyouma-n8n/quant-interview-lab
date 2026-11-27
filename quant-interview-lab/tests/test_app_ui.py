@@ -14,6 +14,8 @@ APP_PATH = str(Path(__file__).resolve().parents[1] / "app.py")
 def test_market_making_arena_end_to_end_ui() -> None:
     at = AppTest.from_file(APP_PATH, default_timeout=30).run()
     assert not at.exception
+    assert any("Created by **Josh Zhou @ UChicago**" in c.value for c in at.caption)
+    assert any("Built by Josh Zhou @ UChicago" in c.value for c in at.sidebar.caption)
 
     # Disable LLM toggle inside collapsed AI Coach Settings (Optional) expander for deterministic check
     at.sidebar.checkbox[0].set_value(False).run()
@@ -105,6 +107,8 @@ def test_monte_carlo_lab_all_six_problems_ui() -> None:
     at = AppTest.from_file(APP_PATH, default_timeout=30).run()
     at.sidebar.radio[0].set_value("Monte Carlo Probability Lab").run()
     assert not at.exception
+    assert any("Created by **Josh Zhou @ UChicago**" in c.value for c in at.caption)
+    assert any("Built by Josh Zhou @ UChicago" in c.value for c in at.sidebar.caption)
 
     for problem_id in PROBLEM_CATALOG:
         at.sidebar.selectbox[0].set_value(problem_id).run()

@@ -1,5 +1,7 @@
 # 🚨 Quant Market-Making & Probability Lab
 
+**Author:** Josh Zhou @ UChicago
+
 Hey everyone — ahead of recruiting and mock interview prep, I built an interactive **Quant Trading & Markets Trainer** you can run right in your browser (zero setup required) or locally on your machine.
 
 **Live App:** `[Insert Your Streamlit App URL]`

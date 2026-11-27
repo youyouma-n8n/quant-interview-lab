@@ -618,6 +618,7 @@ def main() -> None:
         layout="wide",
     )
     st.title("Quant Trading & Markets Interview Trainer")
+    st.caption("Created by **Josh Zhou @ UChicago**")
     st.caption(
         "Deterministic-first quantitative engine with adaptive AI interviewer coaching (Cloud, BYOK, Local Ollama, or Fast Deterministic Mode)."
     )
@@ -740,6 +741,9 @@ def main() -> None:
                 type="password",
                 placeholder="Optional BYOK API key",
             )
+
+    st.sidebar.divider()
+    st.sidebar.caption("Built by Josh Zhou @ UChicago")
 
     if mode == "Market-Making Arena":
         _render_market_making_arena(
