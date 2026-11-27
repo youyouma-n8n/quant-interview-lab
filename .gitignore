@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# macOS / Editor
+.DS_Store
+.vscode/
+.idea/
+
+# Local agent skill scaffolding
+.agents/

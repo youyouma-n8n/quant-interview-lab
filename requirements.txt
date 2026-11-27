@@ -1,0 +1,1 @@
+-r quant-interview-lab/requirements.txt

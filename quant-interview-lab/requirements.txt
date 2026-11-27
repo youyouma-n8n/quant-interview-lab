@@ -1,0 +1,7 @@
+streamlit>=1.36.0
+numpy>=1.26.0
+pandas>=2.0.0
+plotly>=5.20.0
+pydantic>=2.6.0
+openai>=1.35.0
+scipy>=1.11.0
